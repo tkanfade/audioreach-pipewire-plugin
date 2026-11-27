@@ -2147,6 +2147,20 @@ static int handle_device_connection(struct pw_userdata *udata, bool state)
 
     pw_log_info("%s: processing device connection for jack '%s'", __func__, udata->jack_name);
 
+    if (udata->is_sva) {
+        pal_param_device_connection_t *device_connection = (pal_param_device_connection_t *)
+            calloc(1, sizeof(pal_param_device_connection_t));
+        if (!device_connection)
+            return -ENOMEM;
+        device_connection->connection_state = state;
+        device_connection->id = PAL_DEVICE_IN_WIRED_HEADSET;
+        pw_log_info("SVA: notify PAL wired headset %s", state ? "connected" : "disconnected");
+        ret = pal_set_param(PAL_PARAM_ID_DEVICE_CONNECTION, device_connection,
+                sizeof(pal_param_device_connection_t));
+        free(device_connection);
+        return ret;
+    }
+
     if (strstr(udata->jack_name, "DP")) {
         pal_param_device_connection_t *device_connection = (pal_param_device_connection_t *)
             calloc(1, sizeof(pal_param_device_connection_t));
@@ -2193,6 +2207,8 @@ static void handle_jack_boot_event(struct pw_userdata *udata)
         // Check for HDMI/DP jack state
         if (BIT_VALUE(SW_LINEOUT_INSERT, sw_bitmask))
             connected = 1;
+        if (udata->is_sva && BIT_VALUE(SW_MICROPHONE_INSERT, sw_bitmask))
+            connected = 1;
 
         if (connected) {
             pw_log_info("%s: Connected (boot time)", udata->jack_name);
@@ -2234,7 +2250,8 @@ static void on_jack_event(void *userdata, int fd, uint32_t mask)
         if (ev.type != EV_SW)
             return;
 
-        if (ev.code == SW_LINEOUT_INSERT || ev.code == SW_HEADPHONE_INSERT) {
+        if ((udata->is_sva && ev.code == SW_MICROPHONE_INSERT) ||
+            (!udata->is_sva && (ev.code == SW_LINEOUT_INSERT || ev.code == SW_HEADPHONE_INSERT))) {
             const char *state = ev.value ? "Connected" : "Disconnected";
             pw_log_info("Jack (%s): %s", udata->jack_name, state);
 
